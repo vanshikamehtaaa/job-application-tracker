@@ -1,3 +1,6 @@
+import os
+os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+
 import unittest
 import json
 import datetime
@@ -31,8 +34,7 @@ class JobTrackerTestCase(unittest.TestCase):
             role=role,
             applied_date=datetime.date.today(),
             status=status,
-            job_link="https://careers.google.com",
-            resume_version="v1.0"
+            job_link="https://careers.google.com"
         )
         db.session.add(job)
         db.session.commit()
@@ -55,8 +57,7 @@ class JobTrackerTestCase(unittest.TestCase):
             "role": "SDE Intern",
             "applied_date": "2026-09-10",
             "status": "Applied",
-            "job_link": "",
-            "resume_version": "v1"
+            "job_link": ""
         }, follow_redirects=True)
         self.assertEqual(post_resp.status_code, 200)
         self.assertIn(b"Amazon", post_resp.data)
@@ -200,6 +201,64 @@ class JobTrackerTestCase(unittest.TestCase):
         comp_resp = self.client.get("/api/applications/company/Stripe")
         self.assertEqual(comp_resp.status_code, 200)
         self.assertEqual(len(comp_resp.get_json()), 1)
+
+    # --------------------------------------------------------------------------
+    # Authentication & AI Resume Match Tests
+    # --------------------------------------------------------------------------
+    def test_register_and_login_flow(self):
+        """Test user registration, duplicate rejection, hashed password login, and logout."""
+        # Register new user
+        reg_resp = self.client.post("/register",
+                                    data=json.dumps({"username": "alice", "password": "secret123"}),
+                                    content_type="application/json")
+        self.assertEqual(reg_resp.status_code, 201)
+
+        # Duplicate registration should fail with 409
+        dup_resp = self.client.post("/register",
+                                    data=json.dumps({"username": "alice", "password": "other"}),
+                                    content_type="application/json")
+        self.assertEqual(dup_resp.status_code, 409)
+
+        # Login with wrong password should fail
+        bad_login = self.client.post("/login",
+                                     data=json.dumps({"username": "alice", "password": "password123"}),
+                                     content_type="application/json")
+        self.assertEqual(bad_login.status_code, 401)
+
+        # Login with correct password should succeed
+        good_login = self.client.post("/login",
+                                      data=json.dumps({"username": "alice", "password": "secret123"}),
+                                      content_type="application/json")
+        self.assertEqual(good_login.status_code, 200)
+        self.assertIn("user_id", good_login.get_json())
+
+        # Logout
+        logout_resp = self.client.post("/logout", content_type="application/json")
+        self.assertEqual(logout_resp.status_code, 200)
+
+    def test_api_analyze_validation_and_fallback(self):
+        """Test /api/analyze validation and dynamic keyword fallback."""
+        # Missing fields -> 400
+        bad_resp = self.client.post("/api/analyze",
+                                    data=json.dumps({"resume_text": "Python developer"}),
+                                    content_type="application/json")
+        self.assertEqual(bad_resp.status_code, 400)
+
+        # Valid request using fallback (without requiring live Gemini API key)
+        from unittest.mock import patch
+        with patch("match_engine._load_env"), patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            ok_resp = self.client.post("/api/analyze",
+                                       data=json.dumps({
+                                           "resume_text": "Experienced in Python, Flask, MySQL, and REST APIs.",
+                                           "job_description": "Looking for a Python Flask backend engineer with MySQL and Docker."
+                                       }),
+                                       content_type="application/json")
+            self.assertEqual(ok_resp.status_code, 200)
+            body = ok_resp.get_json()
+            self.assertTrue(body["success"])
+            self.assertIn("match_score", body["data"])
+            self.assertIn("matched_skills", body["data"])
+            self.assertIn("missing_skills", body["data"])
 
 
 if __name__ == "__main__":

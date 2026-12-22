@@ -18,3 +18,10 @@ env/
 
 # Logs
 *.log
+
+# Uploads & generated reports/diagrams
+uploads/
+*.docx
+build_full_report.py
+generate_diagrams.py
+diagrams/

@@ -431,4 +431,212 @@ tbody tr:hover {
   color: var(--text-muted);
 }
 
+/* ==========================================================================
+   Instant AI Resume Matcher (Zero Storage / Direct Analysis)
+   ========================================================================== */
+.ai-matcher-card {
+  background: var(--bg-surface);
+  border: 2px solid #e0e7ff;
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px -2px rgba(79, 70, 229, 0.08);
+  margin-bottom: 28px;
+  overflow: hidden;
+}
+
+.ai-header-bar {
+  padding: 16px 22px;
+  background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 100%);
+  border-bottom: 1px solid #e0e7ff;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-header-bar h2 {
+  font-size: 18px;
+  font-weight: 700;
+  color: #3730a3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.privacy-tag {
+  font-size: 12px;
+  font-weight: 600;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ai-body {
+  padding: 22px;
+}
+
+.instant-result-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 20px;
+  margin-bottom: 24px;
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.result-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.score-badge-large {
+  font-size: 18px;
+  font-weight: 800;
+  padding: 6px 16px;
+  border-radius: 8px;
+  display: inline-block;
+}
+
+.score-high {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.score-mid {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.score-low {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.role-pill {
+  background: #e0e7ff;
+  color: #3730a3;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.skills-section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 640px) {
+  .skills-section {
+    grid-template-columns: 1fr;
+  }
+}
+
+.skills-col {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.skills-col h4 {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.skills-col.matched h4 { color: #166534; }
+.skills-col.missing h4 { color: #991b1b; }
+
+.chips-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 4px;
+}
+
+.chip-matched {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.chip-missing {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.hr-card-box {
+  background: #eff6ff;
+  border-left: 4px solid #3b82f6;
+  padding: 14px 16px;
+  border-radius: 0 8px 8px 0;
+  margin-bottom: 14px;
+}
+
+.hr-card-box strong {
+  color: #1e40af;
+  display: block;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.hr-card-box p {
+  color: #1e3a8a;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.tip-card-box {
+  background: #fefce8;
+  border-left: 4px solid #eab308;
+  padding: 14px 16px;
+  border-radius: 0 8px 8px 0;
+}
+
+.tip-card-box strong {
+  color: #854d0e;
+  display: block;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.tip-card-box p {
+  color: #713f12;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+}
+
 

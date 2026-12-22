@@ -1,13 +1,21 @@
 import os
 import datetime
-from flask import Flask, request, jsonify, render_template, redirect, url_for, flash
+from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, session, send_from_directory
+from werkzeug.utils import secure_filename
+from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func, or_
-from models import db, JobApplication
+from models import db, JobApplication, User
+from match_engine import extract_text_from_pdf, analyze_resume_match
 
 app = Flask(__name__)
 
 # Secret key required for Flask session & flash alert messages
 app.secret_key = os.getenv("SECRET_KEY", "job-tracker-secret-key-2026")
+
+# Upload folder for candidate resumes
+UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
 # Allowed application statuses for validation
 ALLOWED_STATUSES = ["Applied", "Interviewing", "Offered", "Rejected"]
@@ -20,7 +28,8 @@ DB_NAME = os.getenv("DB_NAME", "job_tracker_db")
 
 # SQLAlchemy MySQL connection string format:
 # mysql+pymysql://<username>:<password>@<host>:<port>/<database_name>
-app.config["SQLALCHEMY_DATABASE_URI"] = (
+app.config["SQLALCHEMY_DATABASE_URI"] = os.getenv(
+    "DATABASE_URL",
     f"mysql+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 )
 
@@ -34,6 +43,113 @@ db.init_app(app)
 with app.app_context():
     db.create_all()
 
+    # Auto-migration: Ensure user_id column exists in existing MySQL job_applications table
+    try:
+        from sqlalchemy import text
+        with db.engine.connect() as conn:
+            res = conn.execute(text("SHOW COLUMNS FROM job_applications LIKE 'user_id'")).fetchall()
+            if not res:
+                conn.execute(text("ALTER TABLE job_applications ADD COLUMN user_id INT NULL"))
+                conn.commit()
+    except Exception as e:
+        print(f"Auto-migration note: {e}")
+
+
+# ==============================================================================
+# AUTHENTICATION ROUTES (REGISTER / LOGIN)
+# ==============================================================================
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if request.method == "GET":
+        return render_template("register.html")
+
+    if request.is_json:
+        data = request.get_json() or {}
+        username = data.get("username", "").strip()
+        password = data.get("password", "").strip()
+    else:
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "").strip()
+
+    if not username or not password:
+        if request.is_json:
+            return jsonify({"error": "Both username and password are required!"}), 400
+        flash("Both username and password are required!", "error")
+        return redirect(url_for("register"))
+
+    # Check: Username pehle se toh nahi hai? (Case-insensitive check)
+    existing_user = User.query.filter(func.lower(User.username) == func.lower(username)).first()
+    if existing_user:
+        if request.is_json:
+            return jsonify({"error": "Username already exists!"}), 409
+        flash("Username already exists! Please choose another or login.", "error")
+        return redirect(url_for("register"))
+
+    # Naya user create aur save karo with hashed password
+    new_user = User(username=username, password=generate_password_hash(password))
+    db.session.add(new_user)
+    db.session.commit()
+
+    if request.is_json:
+        return jsonify({"message": "User registered successfully!"}), 201
+
+    flash("Account created successfully! Please login.", "success")
+    return redirect(url_for("login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        return render_template("login.html")
+
+    if request.is_json:
+        data = request.get_json() or {}
+        username = data.get("username", "").strip()
+        password = data.get("password", "").strip()
+    else:
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "").strip()
+
+    if not username or not password:
+        if request.is_json:
+            return jsonify({"error": "Both username and password are required!"}), 400
+        flash("Both username and password are required!", "error")
+        return redirect(url_for("login"))
+
+    # 1. Database me user dhoondo (Case-insensitive)
+    user = User.query.filter(func.lower(User.username) == func.lower(username)).first()
+
+    # 2. Verify hashed password
+    if not user or not check_password_hash(user.password, password):
+        if request.is_json:
+            return jsonify({"error": "Invalid username or password!"}), 401
+        flash("Invalid username or password!", "error")
+        return redirect(url_for("login"))
+
+    # 3. Login successful! Session me ID store kar lo
+    session["user_id"] = user.id
+    session["username"] = user.username
+
+    if request.is_json:
+        return jsonify({
+            "message": f"Welcome back, {user.username}!",
+            "user_id": user.id
+        }), 200
+
+    flash(f"Welcome back, {user.username}!", "success")
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/logout", methods=["GET", "POST"])
+def logout():
+    session.pop("user_id", None)
+    session.pop("username", None)
+    if request.is_json:
+        return jsonify({"message": "Logged out successfully!"}), 200
+    flash("You have been logged out.", "info")
+    return redirect(url_for("login"))
+
 
 # ==============================================================================
 # 2. WEB UI ROUTES (HTML / JINJA2 TEMPLATES - NO JAVASCRIPT)
@@ -42,10 +158,25 @@ with app.app_context():
 # Route: GET /
 @app.route("/", methods=["GET"])
 def dashboard():
-    # Fetch all job application records ordered by applied_date descending
-    applications = JobApplication.query.order_by(JobApplication.applied_date.desc()).all()
+    current_user_id = session.get("user_id")
+
+    # If user is logged in, fetch their applications, else fetch all
+    if current_user_id:
+        applications = (
+            JobApplication.query.filter_by(user_id=current_user_id)
+            .order_by(JobApplication.applied_date.desc())
+            .all()
+        )
+    else:
+        applications = JobApplication.query.order_by(JobApplication.applied_date.desc()).all()
+
     today_str = datetime.date.today().strftime("%Y-%m-%d")
-    return render_template("dashboard.html", applications=applications, today=today_str)
+    return render_template(
+        "dashboard.html",
+        applications=applications,
+        today=today_str,
+        current_user=session.get("username")
+    )
 
 
 # Route: POST /applications/add (Web UI form submission)
@@ -73,26 +204,129 @@ def add_application_form():
         status = "Applied"
 
     job_link = request.form.get("job_link", "").strip() or None
-    resume_version = request.form.get("resume_version", "").strip() or None
+    current_user_id = session.get("user_id")
 
     new_app = JobApplication(
+        user_id=current_user_id,
         company=company,
         role=role,
         applied_date=applied_date,
         status=status,
-        job_link=job_link,
-        resume_version=resume_version
+        job_link=job_link
     )
 
     try:
         db.session.add(new_app)
         db.session.commit()
-        flash(f"Application for '{company} ({role})' added successfully!", "success")
+        flash(f"Application for '{company} ({role})' saved to tracker!", "success")
     except Exception as e:
         db.session.rollback()
         flash(f"Failed to add application: {str(e)}", "error")
 
     return redirect(url_for("dashboard"))
+
+
+
+@app.route("/analyze", methods=["POST"])
+@app.route("/match", methods=["POST"])
+def analyze_instant():
+    """
+    Direct in-memory AI Resume & JD evaluation.
+    Processes uploaded PDF in RAM without saving to disk.
+    Does NOT save to database. Returns direct answers immediately.
+    """
+    job_description = request.form.get("job_description", "").strip()
+    resume_text = request.form.get("resume_text", "").strip()
+    resume_file = request.files.get("resume_file")
+
+    # In-memory stream extraction - NEVER saved to disk
+    if resume_file and resume_file.filename and resume_file.filename.lower().endswith(".pdf"):
+        try:
+            extracted = extract_text_from_pdf(resume_file)
+            if extracted:
+                resume_text = extracted
+        except Exception as e:
+            print(f"Error reading PDF in-memory: {e}")
+
+    # Fallback if PDF has minimal text or raw file name
+    if not resume_text and resume_file and resume_file.filename:
+        resume_text = f"Candidate submitted resume file {resume_file.filename}."
+
+    if not resume_text or not job_description:
+        flash("Please provide both Resume (PDF upload or pasted text) and Job Description!", "error")
+        return redirect(url_for("dashboard"))
+
+    # Direct in-memory AI review - NEVER saved to database
+    try:
+        instant_result = analyze_resume_match(resume_text, job_description)
+    except Exception as e:
+        instant_result = {
+            "match_score": 60,
+            "role_identified": "Target Role",
+            "matched_skills": [],
+            "missing_skills": [],
+            "hr_verdict": f"Notice: Analysis encountered an issue ({str(e)[:60]}).",
+            "suggestions": "Please re-verify your inputs and try again."
+        }
+
+    current_user_id = session.get("user_id")
+    if current_user_id:
+        applications = (
+            JobApplication.query.filter_by(user_id=current_user_id)
+            .order_by(JobApplication.applied_date.desc())
+            .all()
+        )
+    else:
+        applications = []
+
+    today_str = datetime.date.today().strftime("%Y-%m-%d")
+    return render_template(
+        "dashboard.html",
+        applications=applications,
+        today=today_str,
+        current_user=session.get("username"),
+        instant_result=instant_result,
+        entered_jd=job_description
+    )
+
+
+# Route: POST /api/analyze & POST /api/match (Stateless API - ZERO DB / DISK STORAGE)
+@app.route("/api/analyze", methods=["POST"])
+@app.route("/api/match", methods=["POST"])
+def api_analyze_instant():
+    """
+    Stateless REST API for Instant AI Resume Matching.
+    Accepts JSON or multipart/form-data.
+    Zero database save. Zero file save. Returns direct answer.
+    """
+    resume_text = ""
+    job_description = ""
+
+    if request.is_json:
+        data = request.get_json() or {}
+        resume_text = data.get("resume_text", "").strip()
+        job_description = data.get("job_description", "").strip()
+    else:
+        job_description = request.form.get("job_description", "").strip()
+        resume_text = request.form.get("resume_text", "").strip()
+        resume_file = request.files.get("resume_file")
+        if resume_file and resume_file.filename and resume_file.filename.lower().endswith(".pdf"):
+            extracted = extract_text_from_pdf(resume_file.stream)
+            if extracted:
+                resume_text = extracted
+
+    if not resume_text or not job_description:
+        return jsonify({
+            "error": "Both 'resume_text' (or 'resume_file' PDF) and 'job_description' are required."
+        }), 400
+
+    # In-memory execution without any DB or disk storage
+    result = analyze_resume_match(resume_text, job_description)
+
+    return jsonify({
+        "success": True,
+        "data": result
+    }), 200
 
 
 # Route: POST /applications/delete/<id> (Web UI form delete button)
@@ -119,14 +353,6 @@ def delete_application_form(id):
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# Endpoint 1: GET /api/applications
-# Description:
-#   Retrieves all job and internship applications from the database.
-# Method: GET
-# URL: http://127.0.0.1:5000/api/applications
-# Expected Response:
-#   - HTTP Status: 200 OK
-#   - Response Body: JSON list of all job application objects
 # ------------------------------------------------------------------------------
 @app.route("/api/applications", methods=["GET"])
 def get_applications():
@@ -134,6 +360,7 @@ def get_applications():
     applications = JobApplication.query.order_by(JobApplication.applied_date.desc()).all()
 
     # Convert each SQLAlchemy model instance into a Python dictionary using to_dict()
+    # yha array of dict banegi   
     applications_data = [app_record.to_dict() for app_record in applications]
 
     # Return the list as a JSON response with status code 200 (OK)
@@ -199,16 +426,18 @@ def create_application():
         }), 400
 
     job_link = data.get("job_link")
-    resume_version = data.get("resume_version")
+
+    # Get user_id from session or from request JSON (optional)
+    user_id = session.get("user_id") or data.get("user_id")
 
     # Create a new JobApplication instance with the parsed values
     new_application = JobApplication(
+        user_id=user_id,
         company=company,
         role=role,
         applied_date=applied_date,
         status=status,
-        job_link=job_link,
-        resume_version=resume_version
+        job_link=job_link
     )
 
     try:
@@ -272,8 +501,6 @@ def update_application_by_id(id):
             applications.status = new_status
         if data.get("job_link"):
             applications.job_link = data.get("job_link")
-        if data.get("resume_version"):
-            applications.resume_version = data.get("resume_version")
         db.session.commit()
         return jsonify({"message": "Application updated successfully"}), 200
     except Exception as e:
@@ -406,11 +633,12 @@ def get_recent_applications():
 # ==============================================================================
 
 if __name__ == "__main__":
+    port = int(os.getenv("PORT", 5005))
     print("=" * 60)
     print("Starting Job/Internship Application Tracker...")
-    print("Web Dashboard : http://127.0.0.1:5000/")
-    print("GET Endpoint  : http://127.0.0.1:5000/api/applications")
-    print("POST Endpoint : http://127.0.0.1:5000/api/applications")
+    print(f"Web Dashboard : http://127.0.0.1:{port}/")
+    print(f"Register Page : http://127.0.0.1:{port}/register")
+    print(f"Login Page    : http://127.0.0.1:{port}/login")
     print("=" * 60)
-    app.run(debug=True, port=5000)
+    app.run(debug=True, port=port)
     

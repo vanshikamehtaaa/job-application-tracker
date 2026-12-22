@@ -10,9 +10,20 @@
 <body>
   <div class="container">
     <!-- Page Header -->
-    <header class="header">
-      <h1>Job/Internship Application Tracker</h1>
-      <p>Track applications, manage statuses, and record links. Powered by Flask, SQLAlchemy & MySQL.</p>
+    <header class="header" style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px;">
+      <div>
+        <h1>Job/Internship Application Tracker</h1>
+        <p>Track applications, manage statuses, and record links. Powered by Flask, SQLAlchemy & MySQL.</p>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; margin-top: 4px;">
+        {% if current_user %}
+          <span style="font-weight: 600; font-size: 14px; color: var(--primary); background: #e0e7ff; padding: 6px 12px; border-radius: 6px;">👤 {{ current_user }}</span>
+          <a href="{{ url_for('logout') }}" style="display: inline-block; padding: 6px 14px; background: #fee2e2; color: #b91c1c; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600;">Logout</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" style="display: inline-block; padding: 7px 16px; background: var(--primary); color: white; border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600;">Login</a>
+          <a href="{{ url_for('register') }}" style="display: inline-block; padding: 7px 16px; background: #e0e7ff; color: var(--primary); border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600;">Register</a>
+        {% endif %}
+      </div>
     </header>
 
     <!-- Flash Alert Messages (Pure server-side rendering, zero JS) -->
@@ -54,10 +65,119 @@
       </div>
     </div>
 
-    <!-- Add Application HTML Form Card (Zero JS, Pure Standard HTML Form) -->
+    <!-- ================================================================= -->
+    <!-- INSTANT AI RESUME & JOB MATCHER CARD (100% IN-MEMORY / ZERO SAVE) -->
+    <!-- ================================================================= -->
+    <div class="ai-matcher-card" id="ai-matcher">
+      <div class="ai-header-bar">
+        <h2>⚡ Instant AI Resume & Job Matcher</h2>
+        <span class="privacy-tag">🔒 100% In-Memory &bull; Zero Data Saved &bull; Instant Results</span>
+      </div>
+
+      <div class="ai-body">
+        {% if instant_result %}
+        <!-- Instant Analysis Result Display (Direct Answer - Nothing Saved) -->
+        <div class="instant-result-box">
+          <div class="result-header">
+            <div>
+              <span class="score-badge-large {% if instant_result.match_score >= 75 %}score-high{% elif instant_result.match_score >= 50 %}score-mid{% else %}score-low{% endif %}">
+                {% if instant_result.match_score >= 75 %}🟢{% elif instant_result.match_score >= 50 %}🟡{% else %}🔴{% endif %}
+                {{ instant_result.match_score }}% Match
+              </span>
+            </div>
+            <div>
+              <span class="role-pill">💼 Target Role: {{ instant_result.role_identified }}</span>
+            </div>
+          </div>
+
+          <div class="skills-section">
+            <div class="skills-col matched">
+              <h4>✅ Matched Skills & Strengths ({{ instant_result.matched_skills|length }})</h4>
+              <div class="chips-container">
+                {% if instant_result.matched_skills %}
+                  {% for s in instant_result.matched_skills %}
+                    <span class="chip chip-matched">{{ s }}</span>
+                  {% endfor %}
+                {% else %}
+                  <span style="color: var(--text-muted); font-size: 13px;">No direct skill matches detected.</span>
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="skills-col missing">
+              <h4>⚠️ Missing Skills & Requirements ({{ instant_result.missing_skills|length }})</h4>
+              <div class="chips-container">
+                {% if instant_result.missing_skills %}
+                  {% for s in instant_result.missing_skills %}
+                    <span class="chip chip-missing">{{ s }}</span>
+                  {% endfor %}
+                {% else %}
+                  <span style="color: #166534; font-size: 13px;">No critical gaps noted. Excellent alignment!</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          {% if instant_result.hr_verdict %}
+          <div class="hr-card-box">
+            <strong>👔 Professional HR Recruiter Evaluation:</strong>
+            <p>{{ instant_result.hr_verdict }}</p>
+          </div>
+          {% endif %}
+
+          {% if instant_result.suggestions %}
+          <div class="tip-card-box">
+            <strong>💡 Actionable Recruiter Recommendation:</strong>
+            <p>{{ instant_result.suggestions }}</p>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Direct Match Form (Zero Save) -->
+        <form action="{{ url_for('analyze_instant') }}" method="POST" enctype="multipart/form-data">
+          <div style="margin-bottom: 16px;">
+            <label for="instant_jd" style="display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px;">
+              1. Paste Job Description (Requirements / Tech Stack) <span class="required">*</span>
+            </label>
+            <textarea id="instant_jd" name="job_description" rows="4" style="width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; font-family: inherit; font-size: 14px;" placeholder="Paste job description, required qualifications, and responsibilities here..." required>{{ entered_jd or '' }}</textarea>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px;">
+            <div>
+              <label for="instant_file" style="display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px;">
+                2A. Upload Resume PDF (Direct In-Memory) 📄
+              </label>
+              <input type="file" id="instant_file" name="resume_file" accept=".pdf" style="width: 100%; padding: 8px 0; font-size: 13px;">
+              <small style="color: var(--text-muted); display: block; margin-top: 4px;">Read directly into RAM. Never stored on disk.</small>
+            </div>
+
+            <div>
+              <label for="instant_text" style="display: block; font-weight: 600; font-size: 14px; margin-bottom: 6px;">
+                2B. OR Paste Resume Text Directly 📋
+              </label>
+              <textarea id="instant_text" name="resume_text" rows="2" style="width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-family: inherit; font-size: 13px;" placeholder="Or paste candidate resume text here..."></textarea>
+            </div>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+            <button type="submit" class="btn-submit" style="background: #4f46e5; padding: 12px 26px; font-size: 15px;">
+              🚀 Analyze Resume Match (Direct Answer &bull; No Save)
+            </button>
+            {% if instant_result %}
+              <a href="{{ url_for('dashboard') }}" style="color: var(--text-secondary); font-size: 13px; text-decoration: none; font-weight: 600;">&times; Clear Analysis</a>
+            {% endif %}
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- JOB APPLICATION TRACKER FORM (Track applications to companies)   -->
+    <!-- ================================================================= -->
     <div class="form-card">
       <div class="form-header-bar">
-        <h2>Add New Application</h2>
+        <h2>Add Application to Tracker</h2>
         <span class="badge-form-hint">HTML Form &rarr; POST /applications/add</span>
       </div>
       <form action="{{ url_for('add_application_form') }}" method="POST" class="app-form">
@@ -89,17 +209,12 @@
 
           <div class="form-group">
             <label for="job_link">Job Posting Link</label>
-            <input type="url" id="job_link" name="job_link" placeholder="https://careers.company.com/...">
-          </div>
-
-          <div class="form-group">
-            <label for="resume_version">Resume Version</label>
-            <input type="text" id="resume_version" name="resume_version" placeholder="e.g. SWE_v2, Backend_2026">
+            <input type="url" id="job_link" name="job_link" placeholder="https://linkedin.com/jobs/...">
           </div>
         </div>
 
         <div class="form-actions">
-          <button type="submit" class="btn-submit">+ Add Application</button>
+          <button type="submit" class="btn-submit">+ Save to Application Tracker</button>
         </div>
       </form>
     </div>
@@ -121,8 +236,6 @@
               <th>Role</th>
               <th>Applied Date</th>
               <th>Status</th>
-              <th>Job Link</th>
-              <th>Resume</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -154,20 +267,6 @@
                   <span class="badge badge-rejected">Rejected</span>
                 {% else %}
                   <span class="badge badge-applied">{{ app.status }}</span>
-                {% endif %}
-              </td>
-              <td>
-                {% if app.job_link %}
-                  <a href="{{ app.job_link }}" target="_blank" rel="noopener noreferrer" class="link-btn">View Posting &rarr;</a>
-                {% else %}
-                  <span style="color: var(--text-muted);">&mdash;</span>
-                {% endif %}
-              </td>
-              <td>
-                {% if app.resume_version %}
-                  <span class="tag">{{ app.resume_version }}</span>
-                {% else %}
-                  <span style="color: var(--text-muted);">&mdash;</span>
                 {% endif %}
               </td>
               <td>

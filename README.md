@@ -1,16 +1,17 @@
-# 💼 Job & Internship Application Tracker (REST API + Web UI)
+# 💼 AI-Powered Job & Internship Application Tracker & ATS Resume Match Engine
 
-A full-featured Flask web application and production-grade RESTful API designed to manage and track job and internship applications using Flask-SQLAlchemy and MySQL.
+A full-stack Flask web application and RESTful API designed to manage job and internship applications using Flask-SQLAlchemy and MySQL, paired with an **in-memory ATS Resume Match Engine** powered by **Google Gemini API** and **PyPDF**.
 
 ---
 
 ## 🚀 Tech Stack
 
-- **Backend:** Python 3, Flask
-- **Database ORM:** Flask-SQLAlchemy
+- **Backend:** Python 3, Flask, Werkzeug (password hashing & sessions)
+- **AI & PDF Processing:** Google Gemini API (`google-genai`), PyPDF (`pypdf` in-memory stream extraction), dynamic keyword-matching fallback
+- **Database ORM:** Flask-SQLAlchemy (`User` & `JobApplication` models with `users.id` Foreign Key)
 - **Database:** MySQL (PyMySQL driver) / SQLite (in-memory test runner)
-- **Frontend:** HTML5, CSS3, Jinja2 templates (Strictly **Zero JavaScript**)
-- **Testing:** Python `unittest` suite (12 automated test cases)
+- **Frontend:** HTML5, CSS3, Jinja2 templates (Zero JavaScript)
+- **Testing:** Python `unittest` suite
 
 ---
 
@@ -18,16 +19,19 @@ A full-featured Flask web application and production-grade RESTful API designed 
 
 ```text
 job_app/
-├── app.py              # Flask app, REST API endpoints, Web UI routes & DB config
-├── models.py           # SQLAlchemy JobApplication model & to_dict() serialization
-├── test_app.py         # Automated unit tests for all endpoints (100% pass)
+├── app.py              # Flask app, Auth routes, AI match routes, REST API & Web UI
+├── models.py           # SQLAlchemy User & JobApplication models (Foreign Key users.id)
+├── match_engine.py     # In-memory PyPDF extraction & Google Gemini ATS match engine
+├── test_app.py         # Automated unit tests for CRUD, auth, analytics & AI match
 ├── templates/
-│   └── dashboard.html  # Jinja2 web dashboard (pure HTML/CSS, no JS)
+│   ├── dashboard.html  # Jinja2 web dashboard & ATS match UI
+│   ├── login.html      # User login page
+│   └── register.html   # User registration page
 ├── static/
-│   └── style.css       # Clean, modern CSS styling and status badges
+│   └── style.css       # Modern CSS styling and status badges
 ├── .env.example        # Environment variable configuration template
 ├── requirements.txt    # Python dependencies
-└── README.md           # Comprehensive documentation
+└── README.md           # Documentation
 ```
 
 ---
@@ -48,6 +52,8 @@ job_app/
 | `GET` | `/api/applications/status/<status>` | Filter applications by exact status |
 | `GET` | `/api/applications/company/<company>`| Filter applications by exact company name |
 | `GET` | `/api/applications/role/<role>` | Substring search for job title/role |
+| `POST` | `/api/analyze` | Stateless AI Resume vs. JD ATS match score, skill-gap & HR tips |
+| `POST` | `/register`, `/login`, `/logout` | Session-based user authentication |
 
 ---
 
@@ -196,13 +202,10 @@ OK
    ```
 
 3. **Configure Environment Variables:**
-   Copy `.env.example` to your environment or export variables:
+   Copy `.env.example` to `.env` and fill in your MySQL and Gemini API credentials:
    ```bash
    cp .env.example .env
-   # or export directly:
-   export DB_USER=root
-   export DB_PASSWORD=your_mysql_password
-   export DB_NAME=job_tracker_db
+   # Set DB_USER, DB_PASSWORD, DB_NAME, SECRET_KEY, and GEMINI_API_KEY
    ```
 
 4. **Start the Flask Application:**
@@ -211,4 +214,4 @@ OK
    ```
 
 5. **Open Web Dashboard:**
-   Visit `http://127.0.0.1:5000/` in your browser.
+   Visit `http://127.0.0.1:5005/` in your browser.
